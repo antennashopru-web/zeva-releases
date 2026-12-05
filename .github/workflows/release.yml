@@ -1,0 +1,23 @@
+# Publishes ZEVA.apk + latest.json as a GitHub Release whenever they change on main.
+# The app polls releases/latest/download/latest.json; phones download releases/latest/download/ZEVA.apk.
+name: Release
+on:
+  push:
+    branches: [main]
+    paths: [ZEVA.apk, latest.json]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(jq -r .versionName latest.json)
+          NOTES=$(jq -r '.notes.ru // ""' latest.json)
+          gh release delete "v$VERSION" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "v$VERSION" ZEVA.apk latest.json --title "ZEVA $VERSION" --notes "$NOTES" --latest

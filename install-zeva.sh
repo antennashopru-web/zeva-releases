@@ -35,6 +35,11 @@ Host github.com
 CFG
 grep -q "config.zeva" /root/.ssh/config 2>/dev/null || { touch /root/.ssh/config; sed -i '1i Include /root/.ssh/config.zeva' /root/.ssh/config; }
 until git ls-remote "$REPO" >/dev/null 2>&1; do
+  if [ ! -t 0 ] && [ ! -e /dev/tty ] || [ -n "${ZEVA_NONINTERACTIVE:-}" ]; then
+    echo "DEPLOY_KEY: $(cat "$KEY.pub")"
+    echo "Добавьте этот ключ в GitHub → zeva → Settings → Deploy keys и запустите скрипт снова."
+    exit 3
+  fi
   echo
   echo "Откройте https://github.com/antennashopru-web/zeva/settings/keys/new"
   echo "Title: zeva-server, Key — вставьте строку ниже, галочку «Allow write access» НЕ ставьте, нажмите Add key:"
@@ -52,8 +57,13 @@ else git clone -q "$REPO" "$DIR"; fi
 say "5/6 Настройки"
 ENV="$DIR/deploy/.env"
 if [ ! -f "$ENV" ]; then
-  read -rp "Домен сайта (например zeva.argede.ru): " DOMAIN </dev/tty
-  read -rsp "Ключ kie.ai для примерки (Enter — пропустить): " KIE </dev/tty; echo
+  # Non-interactive: pass ZEVA_DOMAIN (and optionally KIE_API_KEY) in the environment.
+  DOMAIN="${ZEVA_DOMAIN:-}"; KIE="${KIE_API_KEY:-}"
+  IP=$(curl -fs4 https://api.ipify.org || true)
+  [ -n "$DOMAIN" ] || read -rp "Домен сайта (например zeva.argede.ru): " DOMAIN </dev/tty
+  # Always also answer on <ip>.sslip.io: a working https address even before the domain's DNS is set.
+  [ -n "$IP" ] && DOMAIN="$DOMAIN, ${IP//./-}.sslip.io"
+  [ -n "${ZEVA_DOMAIN:-}" ] || read -rsp "Ключ kie.ai для примерки (Enter — пропустить): " KIE </dev/tty; echo
   umask 077
   printf 'ZEVA_DOMAIN=%s\nKIE_API_KEY=%s\n' "$DOMAIN" "$KIE" > "$ENV"
 fi
@@ -82,4 +92,5 @@ command -v ufw >/dev/null && ufw status | grep -q active && ufw allow 80,443/tcp
 
 echo
 echo "Готово! Сайт: https://${DOMAIN%%,*}  (сертификат выпускается за 1–2 минуты после первого открытия)"
+echo "Адреса: $DOMAIN"
 echo "Обновления с GitHub подтягиваются сами каждые 5 минут."

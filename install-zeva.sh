@@ -17,6 +17,16 @@ apt-get update -qq
 apt-get install -y -qq git curl ca-certificates >/dev/null
 command -v docker >/dev/null || curl -fsSL https://get.docker.com | sh
 systemctl enable --now docker >/dev/null
+# Docker Hub is throttled for servers in Russia: pull through a mirror (ZEVA_DOCKER_MIRROR=none to skip).
+MIRROR="${ZEVA_DOCKER_MIRROR:-https://dockerhub.timeweb.cloud}"
+if [ "$MIRROR" != none ] && ! grep -q registry-mirrors /etc/docker/daemon.json 2>/dev/null; then
+  if curl -s -m 10 -o /dev/null -w '%{http_code}' "$MIRROR/v2/" | grep -qE '^(200|401)$'; then
+    [ -s /etc/docker/daemon.json ] && cp /etc/docker/daemon.json /etc/docker/daemon.json.bak
+    echo "{\"registry-mirrors\": [\"$MIRROR\"]}" > /etc/docker/daemon.json
+    systemctl restart docker
+    echo "Docker: зеркало $MIRROR"
+  fi
+fi
 
 say "2/6 Файл подкачки (сборка сайта на 2 ГБ RAM)"
 if ! swapon --show | grep -q .; then
@@ -33,7 +43,11 @@ Host github.com
   IdentitiesOnly yes
   StrictHostKeyChecking accept-new
 CFG
-grep -q "config.zeva" /root/.ssh/config 2>/dev/null || { touch /root/.ssh/config; sed -i '1i Include /root/.ssh/config.zeva' /root/.ssh/config; }
+# Include must come first; sed '1i' does nothing on an empty file, so prepend by rewriting.
+if ! grep -q "config.zeva" /root/.ssh/config 2>/dev/null; then
+  { echo "Include /root/.ssh/config.zeva"; cat /root/.ssh/config 2>/dev/null || true; } > /root/.ssh/config.new
+  mv /root/.ssh/config.new /root/.ssh/config && chmod 600 /root/.ssh/config
+fi
 until git ls-remote "$REPO" >/dev/null 2>&1; do
   if [ ! -t 0 ] && [ ! -e /dev/tty ] || [ -n "${ZEVA_NONINTERACTIVE:-}" ]; then
     echo "DEPLOY_KEY: $(cat "$KEY.pub")"
